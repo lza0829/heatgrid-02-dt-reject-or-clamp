@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
-from harness import suite
+from harness import dt_edge, suite
 
 app = FastAPI(title="热格", version="0.1.0")
 app.add_middleware(
@@ -18,6 +19,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class DtFaceBody(BaseModel):
+    face: str
 
 
 def ui_only(payload: dict) -> dict:
@@ -85,6 +90,29 @@ def api_suite():
 @app.post("/api/dual")
 def api_dual():
     return ui_only(suite.dual_slot_view())
+
+
+@app.get("/api/dt-face")
+def api_dt_face_get():
+    """读取当前持久听边（冷进程现读 harness/policies/dt.active）。"""
+    return {"face": dt_edge.get_face(), "faces": list(dt_edge.FACES),
+            "active_file": str(dt_edge.ACTIVE_FILE)}
+
+
+@app.post("/api/dt-face")
+def api_dt_face_set(body: DtFaceBody):
+    """切换听边并原子落盘；未知面令牌返回 400，不做静默切换。"""
+    try:
+        slug = dt_edge.set_face(body.face)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "face": slug, "active_file": str(dt_edge.ACTIVE_FILE)}
+
+
+@app.post("/api/dt-edge")
+def api_dt_edge():
+    """越界听边裁决页：两档越界 + 合法对照的五灯互证载荷（UI 白名单投影）。"""
+    return ui_only(suite.dt_edge_view())
 
 
 @app.post("/api/batch")

@@ -1,6 +1,7 @@
 #include "heatgrid/grid.hpp"
 
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
@@ -33,6 +34,8 @@ Field load_csv_field(const std::string& path, int nx, int ny) {
 void save_csv_field(const Field& f, const std::string& path) {
   std::ofstream out(path);
   if (!out) throw std::runtime_error("cannot write field: " + path);
+  // 与 scripts/gen_fixtures.py 的 reference 落盘精度一致，保证截面表可直接对帽。
+  out << std::fixed << std::setprecision(10);
   for (int j = 0; j < f.ny; ++j) {
     for (int i = 0; i < f.nx; ++i) {
       if (i) out << ',';

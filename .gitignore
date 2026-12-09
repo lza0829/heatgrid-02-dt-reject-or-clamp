@@ -1,0 +1,21 @@
+# 构建产物
+/build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# 运行产物（保留目录占位）
+/data/runs/*
+!/data/runs/.gitkeep
+
+# 前端依赖与构建
+/frontend/node_modules/
+/frontend/dist/
+
+# 临时/编辑器
+*.tmp
+*.active.tmp
+.DS_Store

@@ -9,7 +9,21 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(os.environ.get("HEATGRID_ROOT", "/app"))
+def _resolve_root() -> Path:
+    # 控制面可能以 HEATGRID_ROOT 指定部署根（镜像内常为 /app）；
+    # 本观测底座在开发容器中位于 /workspace，未设变量时按本文件位置回推。
+    env_root = os.environ.get("HEATGRID_ROOT")
+    if env_root and (Path(env_root) / "data" / "fixtures").exists():
+        return Path(env_root)
+    here = Path(__file__).resolve().parents[1]
+    if (here / "data" / "fixtures").exists():
+        return here
+    if Path("/app/data/fixtures").exists():
+        return Path("/app")
+    return Path(env_root or "/app")
+
+
+ROOT = _resolve_root()
 FIX = ROOT / "data" / "fixtures"
 RUNS = ROOT / "data" / "runs"
 SCRIPTS = ROOT / "scripts"
@@ -282,6 +296,20 @@ def dual_slot_view() -> dict[str, Any]:
     return ds.run_dual(a, b)
 
 
+def dt_edge_view() -> dict[str, Any]:
+    """02-dt 越界时间步听边裁决（dt_reject | dt_still_emit）。
+
+    复用 harness.dt_edge 的同一套冷进程可验证逻辑：两档越界夹具 + 合法对照、
+    五盏互证灯与持久听边。该视图的 ok 表示“各信号与当前听边严格一致”，
+    越界并表灯本身在载荷 dt.batch_lamp 与 lines 中如实亮灭。
+    """
+    try:
+        from harness import dt_edge as dte
+    except ImportError:
+        from . import dt_edge as dte  # type: ignore
+    return dte.dt_edge_view()
+
+
 def batch_fields_view() -> dict[str, Any]:
     script = SCRIPTS / "run_batch_fields.sh"
     target = FIX / "batch_two_good_one_bad"
@@ -308,6 +336,11 @@ def suite_view() -> dict[str, Any]:
     bc = boundary_view()
     src = sources_view()
     mem = asan_view()
+    dt_edge = dt_edge_view()
+    dt_ok = bool(dt_edge.get("ok"))
+    dt_payload = dt_edge.get("dt") or {}
+    dt_batch_lamp = bool(dt_payload.get("batch_lamp"))
+    dt_face = dt_payload.get("face", "?")
     checks = [
         ("场次装载", bool(grid.get("ok"))),
         ("截面读数", bool(profile.get("ok"))),
@@ -315,9 +348,18 @@ def suite_view() -> dict[str, Any]:
         ("边壁设定", bool(bc.get("ok"))),
         ("热斑清单", bool(src.get("ok"))),
         ("访存巡检", bool(mem.get("ok"))),
+        ("越界步长听边", dt_ok),
     ]
     ok = all(v for _, v in checks)
     lines = [f"{name} · {'过关' if v else '未过'}" for name, v in checks]
+    # 听边专项事实贴进并表页：当前面、越界并表灯与两档形态，确保并表页本身贴边。
+    lines.append(
+        f"听边={dt_face}；越界并表灯={'亮' if dt_batch_lamp else '灭'}（随听边切换，"
+        "交出面须两场真实过帽才亮，拒出面两档无终场即灭）"
+    )
+    for ln in (dt_edge.get("lines") or [])[:4]:
+        if ln.startswith(("dt_mild_over", "dt_hard_over", "越界并表灯")):
+            lines.append(f"[听边] {ln}")
     return {
         "title": "通关并表",
         "summary": "各步并表均过关" if ok else "并表未齐，尚有未过项",
@@ -327,9 +369,14 @@ def suite_view() -> dict[str, Any]:
             "headers": ["步骤", "结果"],
             "rows": [[n, "过关" if v else "未过"] for n, v in checks],
         },
-        "report": "误差压在帽内且访存巡检干净，边壁与热斑页与并表一致。"
-        if ok
-        else "帽内校核、访存巡检、边壁与热斑须同时过关，缺一则并表未齐。",
+        "report": (
+            "误差压在帽内、访存巡检干净，边壁与热斑页与并表一致；"
+            f"越界时间步听边={dt_face}，略越/严重越两档形态一致且与听边互证，"
+            f"越界并表灯{'亮' if dt_batch_lamp else '灭'}。"
+            if ok
+            else "帽内校核、访存巡检、边壁与热斑、越界听边须同时一致，缺一则并表未齐。"
+        ),
+        "dt_edge": dt_edge,
     }
 
 

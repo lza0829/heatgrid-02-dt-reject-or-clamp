@@ -19,6 +19,7 @@ const STEPS = [
   ["/walls", "边壁设定"],
   ["/spots", "热斑清单"],
   ["/sanitize", "访存巡检"],
+  ["/dt", "越界听边"],
   ["/pass", "通关并表"],
   ["/howto", "使用须知"],
 ];
@@ -169,6 +170,91 @@ function PassPage() {
   );
 }
 
+function DtEdgePage() {
+  const [face, setFace] = useState("");
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [switching, setSwitching] = useState("");
+
+  const loadFace = useCallback(async () => {
+    try {
+      const f = await api("/api/dt-face");
+      setFace(f.face);
+    } catch (e) {
+      setErr(String(e.message || e));
+    }
+  }, []);
+
+  const loadEdge = useCallback(async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      setData(await api("/api/dt-edge", { method: "POST", body: "{}" }));
+    } catch (e) {
+      setErr(String(e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFace();
+    loadEdge();
+  }, [loadFace, loadEdge]);
+
+  const switchFace = async (next) => {
+    if (switching || busy) return;
+    setSwitching(next);
+    setErr("");
+    try {
+      const r = await api("/api/dt-face", {
+        method: "POST",
+        body: JSON.stringify({ face: next }),
+      });
+      setFace(r.face);
+      await loadEdge();
+    } catch (e) {
+      setErr(String(e.message || e));
+    } finally {
+      setSwitching("");
+    }
+  };
+
+  const btn = (slug, label, cls) => (
+    <button
+      type="button"
+      className={`face-btn ${cls} ${face === slug ? "active" : ""}`}
+      disabled={!!switching || busy}
+      onClick={() => switchFace(slug)}
+      aria-pressed={face === slug}
+    >
+      {switching === slug ? "切换并冷启重跑中…" : label}
+    </button>
+  );
+
+  return (
+    <div className="dt-edge-wrap">
+      <div className="face-switch" role="group" aria-label="越界时间步听边切换">
+        {btn("dt_reject", "禁出终场 · dt_reject", "reject")}
+        {btn("dt_still_emit", "仍须出终场 · dt_still_emit", "emit")}
+        <span className="face-current">
+          当前听边：<strong>{face || "读取中…"}</strong>
+          （持久化于 harness/policies/dt.active，冷启现读；略越/严重越同档裁决）
+        </span>
+      </div>
+      <Sheet
+        title="越界步长听边"
+        data={data}
+        err={err}
+        busy={busy}
+        onRun={loadEdge}
+        runLabel="重跑两档裁决"
+      />
+    </div>
+  );
+}
+
 function HowtoPage() {
   const { data, err, busy, load } = usePage("/api/guide");
   return <Sheet title="使用须知" data={data} err={err} busy={busy} onReload={load} />;
@@ -203,6 +289,7 @@ export default function App() {
           <Route path="/walls" element={<WallsPage />} />
           <Route path="/spots" element={<SpotsPage />} />
           <Route path="/sanitize" element={<SanitizePage />} />
+          <Route path="/dt" element={<DtEdgePage />} />
           <Route path="/pass" element={<PassPage />} />
           <Route path="/howto" element={<HowtoPage />} />
         </Routes>
